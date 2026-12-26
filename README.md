@@ -1,6 +1,6 @@
 # Fiona（曌）
 
-面向时空预测研究的文献 RAG Agent。已实现外部 PDF 目录扫描与增量登记，使用临时目录通过测试。已完成三篇 PDF 的双解析器试验，选定 MinerU Standard。Docling 仅留存。正式批量解析与元数据回写待实现。检索和问答待开发。
+面向时空预测研究的文献 RAG Agent。已实现外部 PDF 目录扫描与增量登记，使用临时目录通过测试。已完成三篇 PDF 的双解析器试验，选定 MinerU Standard。Docling 仅留存。已支持增量解析、原文定位和元数据回写。检索和问答待开发。
 
 使用 Python 3.11 或更高版本。在已有的 Conda 环境中，从项目根目录运行以下命令。
 
@@ -22,6 +22,20 @@ python scripts/ingest_papers.py
 ```
 
 只想运行隔离测试时使用 `python -m unittest discover -s tests -v`。测试使用临时目录，不访问个人文献库。
+
+## 正式 PDF 解析
+
+在 fiona 环境中安装 `python -m pip install -e '.[parsing]'`，按[模型准备说明](docs/development/02-PDF解析对照试验.md)准备本地 MinerU 权重。以下两条解析命令分别用于单篇和全部待解析文献。
+
+```bash
+export HF_HUB_OFFLINE=1 OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=8
+python scripts/parse_papers.py --doc-id Traditional-ST-2019-AAAI-ASTGCN
+python scripts/parse_papers.py
+```
+
+正式解析默认由 MinerU 自动选择设备，不绑定卡号。可设置 `MINERU_MODEL_ONNX_DEVICE=cpu` 强制使用 CPU。可重复传入 `--doc-id`，也可用 `--config` 指定 TOML。只处理 registered，每篇成功后独立更新登记表。请勿同时运行登记与解析进程。产物及定位索引见[开发文档第 2 节](开发文档.md#23-解析产物)。
+
+退出码 0 表示全部成功或跳过，1 表示启动失败，2 表示部分或全部文献失败。检查 `data/parsed/errors.log` 后重跑同一命令。若上次进程中断留下与 registered 记录同名的正式目录，先核对并移走残留目录，程序会保护已有结果。
 
 ## PDF 解析试验
 
