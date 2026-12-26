@@ -1,6 +1,6 @@
 # 2. PDF 解析：逐页提取、清洗与 JSONL 输出
 
-更新日期：2026-10-17。适用环境：Linux、Bash、Conda `fiona`。本教程整理已经实现的通用 PDF 解析能力；当前项目定位为 Fiona（曌），面向时空预测论文。整体进度与新的论文准备任务查 [README](../../README.md)。
+更新日期：2026-10-18。适用环境：Linux、Bash、Conda `fiona`。本教程讲解 `--mode basic` 的逐页基础解析；脚本现在默认采用结构模式，见 [6. PDF 结构解析](06-PDF结构解析.md)。当前项目定位为 Fiona（曌），面向时空预测论文。整体进度与新的论文准备任务查 [README](../../README.md)。
 
 本教程使用 `paper_example_v1` 作为论文 ID 占位示例，不表示文件已经存在或通过验证。执行前需选定论文、保存 PDF 并通过[批量登记脚本](03-论文清单批量登记.md)登记映射；页数、关键词和目标页以实际论文为准。
 
@@ -30,7 +30,7 @@
 
 ## 3. 环境与输入检查
 
-**操作位置：服务器 Bash 终端，项目根目录。** 首次安装先完成 [1.环境搭建.md](../../1.环境搭建.md)。
+**操作位置：服务器 Bash 终端，项目根目录。** 首次安装先完成[环境搭建教程](01-环境搭建.md)。
 
 ```bash
 cd /data2/wangjiaji/Fiona
@@ -83,7 +83,7 @@ PY
 
 **查看位置：** `iter_pages()` 中的页面循环。
 
-PyMuPDF 以 0 开始访问页面，返回对象的 `page_number` 使用 `index + 1`。默认提取调用为 `get_text("text", sort=True)`，并保留页面宽高；当前批处理输出未保存宽高。
+PyMuPDF 以 0 开始访问页面，返回对象的 `page_number` 使用 `index + 1`。基础模式提取调用为 `get_text("text", sort=True)`，并保留页面宽高；基础模式批处理输出未保存宽高，结构模式另保存尺寸与坐标。
 
 `sort=True` 是文本提取排序选项，不是论文双栏结构识别。先抽查实际论文的阅读顺序，再决定增强目标。`min_chars` 只是过滤返回页面的选项，默认值为 0；即使过滤，也不会改变原始页码。批处理脚本默认不启用页面过滤。
 
@@ -120,7 +120,7 @@ PyMuPDF 以 0 开始访问页面，返回对象的 `page_number` 使用 `index +
 ```bash
 python scripts/parse_pdf.py --help
 FIONA_PDF_CHECK_DIR="$(mktemp -d /tmp/fiona-pdf-check.XXXXXX)"
-python scripts/parse_pdf.py --doc-id paper_example_v1 --keyword forecasting --output-dir "$FIONA_PDF_CHECK_DIR"
+python scripts/parse_pdf.py --mode basic --doc-id paper_example_v1 --keyword forecasting --output-dir "$FIONA_PDF_CHECK_DIR"
 ```
 
 这会生成临时目录中的 `paper_example_v1.jsonl`，不改写正式解析产物。摘要显示实际总页数、有文字页数、无文字页数与关键词命中页数；这些数值需与所选论文核对。终端只预览前 3 个匹配页面片段，输出文件仍包含全部页面。
@@ -135,8 +135,8 @@ python scripts/parse_pdf.py --doc-id paper_example_v1 --keyword forecasting --ou
 以下命令用于正式重跑，会替换对应同名 JSONL：
 
 ```bash
-python scripts/parse_pdf.py --doc-id paper_example_v1
-python scripts/parse_pdf.py
+python scripts/parse_pdf.py --mode basic --doc-id paper_example_v1
+python scripts/parse_pdf.py --mode basic
 ```
 
 全量运行前须确认配置内所有文件均属于本次处理范围。执行后紧接着运行 `echo $?` 可查看退出码：0 表示所选文件均获得可用文字，1 表示有文件处理失败，2 表示配置或参数错误。部分页面无文字不会单独让整个文件失败，但需要后续检查。
@@ -188,7 +188,7 @@ with pymupdf.open(Path("data/raw") / mapping[doc_id]) as document:
     expected_pages = len(document)
 with TemporaryDirectory(prefix="fiona-docs-parse-") as output_dir:
     subprocess.run([
-        sys.executable, "scripts/parse_pdf.py", "--doc-id", doc_id,
+        sys.executable, "scripts/parse_pdf.py", "--mode", "basic", "--doc-id", doc_id,
         "--output-dir", output_dir,
     ], check=True)
     parsed = Path(output_dir) / f"{doc_id}.jsonl"
@@ -229,7 +229,7 @@ PYTHON
 - [ ] 知道默认重跑、全空结果及临时输出对文件的影响。
 - [ ] 对所选论文检查双栏、公式和实验表格，记录实际质量结论。
 
-逐页解析完成后，下一模块将这些记录转换为可定位原文的证据块。新的论文种类与数量在[项目开发文档](../../项目开发文档.md#61-论文语料准备与来源登记)中规划，当前任务回到 [README](../../README.md#下一步结构解析再切块) 查看。切块规则、字段和验收查技术文档；本教程不宣称切块已经实现。
+逐页解析完成后，下一模块将这些记录转换为可定位原文的证据块。新的论文种类与数量在[项目开发文档](../../项目开发文档.md#61-论文语料准备与来源登记)中规划，当前任务回到 [README](../../README.md#下一步结构核对与切块) 查看。切块规则、字段和验收查技术文档；本教程不宣称切块已经实现。
 
 ## 11. 参考
 

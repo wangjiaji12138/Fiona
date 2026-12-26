@@ -9,7 +9,10 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+import pymupdf
+
 from fiona.parsing.pdf import PdfExtractionError, iter_pages
+from fiona.parsing.structure import STRUCTURE_VERSION, iter_structured_pages
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +39,8 @@ def parse_pdf(
     doc_id: str,
     output_path: Path,
     keyword: str | None = None,
+    mode: str = "structured",
+    table_strategy: str = "lines",
 ) -> int:
     """处理一份 PDF，成功返回 0，失败返回 1。"""
     print(f"\n处理文档：{doc_id}（{source.name}）")
@@ -48,6 +53,8 @@ def parse_pdf(
     empty_pages = []
     matched_pages = []
     previews = []
+    warning_pages = 0
+    structure_counts = {"blocks": 0, "tables": 0, "images": 0}
     try:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         # 全部页面处理完才替换正式文件，避免把半份结果当成完整产物。
@@ -56,7 +63,9 @@ def parse_pdf(
             prefix=f".{output_path.name}.", suffix=".tmp", delete=False,
         ) as output:
             temporary_path = Path(output.name)
-            with closing(iter_pages(source)) as pages:
+            iterator = (iter_structured_pages(source, table_strategy=table_strategy)
+                        if mode == "structured" else iter_pages(source))
+            with closing(iterator) as pages:
                 for page in pages:
                     record = {
                         "doc_id": doc_id,
@@ -64,6 +73,20 @@ def parse_pdf(
                         "text": page.text,
                         "status": "empty" if page.is_empty else "extracted",
                     }
+                    if mode == "structured":
+                        record.update({
+                            "schema_version": 2,
+                            "parser": {"mode": mode, "engine": "pymupdf",
+                                       "engine_version": pymupdf.__version__,
+                                       "structure_version": STRUCTURE_VERSION, "table_strategy": table_strategy},
+                            "width": page.width, "height": page.height,
+                            "rotation": page.rotation, "layout": page.layout,
+                            "blocks": page.blocks, "tables": page.tables,
+                            "images": page.images, "warnings": page.warnings,
+                        })
+                        warning_pages += bool(page.warnings)
+                        for name in structure_counts:
+                            structure_counts[name] += len(record[name])
                     if page.is_empty:
                         record["reason"] = "未提取到文字；需检查空白页、图片页或文字编码"
                         empty_pages.append(page.page_number)
@@ -84,6 +107,12 @@ def parse_pdf(
 
     print(f"输出：{output_path}")
     print(f"总页数：{count}；有文字：{count - len(empty_pages)}；无文字：{len(empty_pages)}")
+    if mode == "structured":
+        print(
+            f"结构候选：文字块 {structure_counts['blocks']}；"
+            f"表格 {structure_counts['tables']}；图片 {structure_counts['images']}；"
+            f"含核对提示 {warning_pages} 页"
+        )
     if empty_pages:
         print(f"待检查的 PDF 页码：{empty_pages}")
     if keyword:
@@ -111,7 +140,17 @@ def main() -> int:
         help="输出目录，默认是项目的 data/parsed/",
     )
     parser.add_argument("--keyword", help="显示每份文档的匹配页码及前 3 页文字片段")
+    parser.add_argument(
+        "--mode", choices=("structured", "basic"), default="structured",
+        help="structured（默认）输出结构候选与坐标；basic 保留原逐页纯文本格式",
+    )
+    parser.add_argument(
+        "--table-strategy", choices=("lines", "lines_strict", "text"), default=None,
+        help="结构模式表格策略，默认 lines；text 易误识别正文，需核对",
+    )
     args = parser.parse_args()
+    if args.mode == "basic" and args.table_strategy is not None:
+        parser.error("--table-strategy 仅适用于 --mode structured")
     try:
         pdf_files = load_pdf_files(args.config)
     except (OSError, ValueError) as exc:
@@ -131,6 +170,8 @@ def main() -> int:
             doc_id=doc_id,
             output_path=args.output_dir / f"{doc_id}.jsonl",
             keyword=args.keyword,
+            mode=args.mode,
+            table_strategy=args.table_strategy or "lines",
         )
         if result != 0:
             failed_ids.append(doc_id)
