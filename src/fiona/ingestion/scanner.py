@@ -35,9 +35,9 @@ def build_paper(path: Path) -> Paper:
         file_path=str(path),
         domain=domain,
         title=None,
-        first_author=None,
+        authors=None,
         year=year,
         venue=venue,
-        doi=None,
+        abstract=None,
         state=PaperState.UNREGISTERED,
     )

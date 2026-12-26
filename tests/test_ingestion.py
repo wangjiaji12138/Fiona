@@ -55,7 +55,7 @@ class IngestionTests(unittest.TestCase):
         self.assertEqual(record, dict(
             doc_id=self.key, filename=self.pdf.name, file_path=str(self.pdf),
             domain="Traditional-ST", year=2019, venue="AAAI", state="registered",
-            title=None, first_author=None, doi=None,
+            title=None, authors=None, abstract=None,
         ))
         self.pdf.write_bytes(b"annotation")
         with patch.object(PaperRepository, "save", side_effect=AssertionError):
@@ -69,6 +69,8 @@ class IngestionTests(unittest.TestCase):
         repo.load()
         paper = repo.get(self.key)
         paper.title = "测试标题"
+        paper.authors = ["李明", "王华"]
+        paper.abstract = "测试摘要"
         paper.state = PaperState.PARSED
         repo.save()
         self.create("ST-LLM/2025-KDD-X-Y.pdf")

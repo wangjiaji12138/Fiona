@@ -20,10 +20,10 @@ class Paper:
     file_path: str
     domain: str
     title: str | None
-    first_author: str | None
+    authors: list[str] | None
     year: int
     venue: str
-    doi: str | None
+    abstract: str | None
     state: PaperState
 
     def __post_init__(self) -> None:
@@ -31,10 +31,15 @@ class Paper:
             value = getattr(self, key)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{key} 必须为非空字符串")
-        for key in ("title", "first_author", "doi"):
+        for key in ("title", "abstract"):
             value = getattr(self, key)
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"{key} 必须为字符串或 null")
+        if self.authors is not None and (
+            not isinstance(self.authors, list)
+            or any(not isinstance(name, str) or not name.strip() for name in self.authors)
+        ):
+            raise ValueError("authors 必须为非空姓名组成的列表或 null")
         if type(self.year) is not int or not 1000 <= self.year <= 9999:
             raise ValueError("year 必须为四位整数")
         path = Path(self.file_path)
