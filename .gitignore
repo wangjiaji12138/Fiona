@@ -8,3 +8,6 @@ __pycache__/
 .vscode/
 *.code-workspace
 .vs/
+*.egg-info/
+build/
+dist/
