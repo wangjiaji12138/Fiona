@@ -1,0 +1,8 @@
+[project]
+# 相对于本配置文件所在目录
+root = ".."
+
+[ingestion]
+papers_dir = "/data2/wangjiaji/papers"
+# 相对路径以 project.root 为基准
+registry_path = "data/papers.json"
