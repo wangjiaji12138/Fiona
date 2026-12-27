@@ -1,0 +1,47 @@
+[
+  {
+    "question": "AGCRN 的 NAPL 如何用共享权重池生成节点专属参数？",
+    "plan": {
+      "query_en": "How does NAPL in AGCRN generate node-specific parameters from a shared weight pool?",
+      "keywords": ["AGCRN", "NAPL", "node embedding", "weight pool"],
+      "filters": {}
+    },
+    "expected": "用节点嵌入与共享权重池相乘，得到各节点的权重。",
+    "evidence": [{
+      "doc_id": "Traditional-ST-2020-NeurIPS-AGCRN",
+      "chunk_id": "Traditional-ST-2020-NeurIPS-AGCRN:c14",
+      "page": 4,
+      "fingerprint": "2f6bef578448e66d3d9d054a202a74c40c1e63e653e64345ae33b2636c43aa35"
+    }]
+  },
+  {
+    "question": "Graph WaveNet 如何用两组节点嵌入构造自适应邻接矩阵？",
+    "plan": {
+      "query_en": "How does Graph WaveNet construct the self-adaptive adjacency matrix from two node embeddings?",
+      "keywords": ["Graph WaveNet", "self-adaptive adjacency matrix", "node embedding"],
+      "filters": {}
+    },
+    "expected": "源嵌入与目标嵌入的转置相乘，依次经过 ReLU 和 SoftMax。",
+    "evidence": [{
+      "doc_id": "Traditional-ST-2019-IJCAI-Graph-WaveNet",
+      "chunk_id": "Traditional-ST-2019-IJCAI-Graph-WaveNet:c14",
+      "page": 3,
+      "fingerprint": "c9f756debcb0d50acd03b4c5b2f5072128439b345787e013dd5f101d9647384e"
+    }]
+  },
+  {
+    "question": "2018 年的 DCRNN 如何定义带重启的随机游走的转移矩阵？",
+    "plan": {
+      "query_en": "How does DCRNN (2018) define the transition matrix for a random walk with restart?",
+      "keywords": ["DCRNN", "random walk", "restart probability", "transition matrix"],
+      "filters": {"year": 2018}
+    },
+    "expected": "用出度对角矩阵的逆左乘权重矩阵 W。",
+    "evidence": [{
+      "doc_id": "Traditional-ST-2018-ICLR-DCRNN",
+      "chunk_id": "Traditional-ST-2018-ICLR-DCRNN:c8",
+      "page": 2,
+      "fingerprint": "d4f754713e1c932b15d5c5c65d4355b170109aa20974fe56cdbc357b25a9685f"
+    }]
+  }
+]

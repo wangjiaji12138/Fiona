@@ -15,6 +15,13 @@ def plan():
 
 
 class RetrievalTest(unittest.TestCase):
+    def test_exact_year_requires_exact_filter(self):
+        question = "2025 年的 AST-DGCN 如何构图？"
+        with self.assertRaises(ValueError):
+            parse_plan(json.dumps(dict(plan(), filters={"year": {"gte": 2025}})), question)
+        raw = json.dumps(dict(plan(), filters={"year": 2025}))
+        self.assertEqual(parse_plan(raw, question)["filters"], {"year": 2025})
+
     def test_bad_output_never_falls_back(self):
         translate = Translator.__new__(Translator)
         translate.generate = Mock(return_value="invalid")

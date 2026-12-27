@@ -10,6 +10,9 @@ description = "Fiona, a literature RAG agent for spatiotemporal forecasting rese
 dependencies = []
 
 [project.optional-dependencies]
+workflow = ["langgraph>=1,<2", "openai>=2,<3", "pydantic>=2,<3"]
+viewer = ["pymupdf>=1.24", "fastapi>=0.115", "uvicorn>=0.30"]
+deepseek = ["openai>=2,<3"]
 storage = ["PyMySQL>=1.1.2,<2", "numpy>=1.26"]
 chunking = ["transformers==5.27.1"]
 embedding = ["transformers>=5.20.2,<6", "torch>=2.6", "numpy>=1.26"]

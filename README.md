@@ -13,6 +13,43 @@ python -m pip check
 
 导入路径应指向本仓库的 `src/fiona/__init__.py`。
 
+## DeepSeek Flash
+
+在 `fiona` 环境中运行 `python -m pip install -e '.[deepseek]'`。接口读取环境变量 `DEEPSEEK_API_KEY`，不自动加载 `.env`。若当前终端尚未设置密钥，在 Bash 中执行以下命令并粘贴密钥，输入时不会回显。
+
+```bash
+read -rs -p "DeepSeek API Key: " DEEPSEEK_API_KEY
+echo
+export DEEPSEEK_API_KEY
+```
+
+运行 `python scripts/check_deepseek.py` 会向 DeepSeek 发送一条固定短消息，产生少量 API 用量。脚本显示模型名、Token 用量和回复，不读取论文。现有本地检索流程无需密钥。
+
+## 文献问答与原文核查
+
+在本机模型、MySQL、Qdrant 和索引就绪后，从项目根目录启动。请先按上节设置密钥。问答会将问题、候选原文、阅读笔记与草稿发送给 DeepSeek，并产生 API 用量。原始 PDF 留在本机。
+
+```bash
+conda activate fiona
+python -m pip install -e '.[storage,embedding,workflow,viewer]'
+scripts/storage.sh status
+python scripts/serve.py
+```
+
+打开 [本机问答页](http://127.0.0.1:8080/)，首次提问会加载本地模型。点击回答里的编号可以看到原文、章节和高亮的来源块，点击页码打开 PDF。页面底部可以展开执行过程与阅读笔记。服务仅供本机使用，没有用户鉴权。按 Ctrl+C 退出。程序也可以向 `POST /ask?output=json` 提交 `{"question":"AST-DGCN 如何构图？"}`，请求类型为 `application/json`。
+
+也可以单独运行一次，不需要启动网页服务。
+
+```bash
+mkdir -p logs
+python scripts/ask.py "2025 年的 AST-DGCN 是如何构建动态邻接矩阵的？" \
+  --html logs/result.html > logs/result.json
+```
+
+两个入口均可用 `--device cuda:0` 指定本机模型设备。问答默认精排 10 条，智能体可在 1 至 50 条间调整。原检索脚本仍默认返回 4 条。命令行支持 `--steps 5`（单分支工具次数）、`--rounds 3`（研究轮次）、`--revisions 2`（修订次数）和 `--budget 240000`（整次任务的 API Token 预算）。预算采用保守预留。受限结果的 `answer` 为空，原因见 `reason`。
+
+导出的 HTML 内嵌相关 PDF 页预览。JSON 包含本地路径、原文、引用位置和调度记录。请按论文使用权限保管这两份文件。详见[开发文档第 8 至 10 节](开发文档.md)。
+
 ## 本机数据库
 
 本机已初始化专用数据库。服务以当前用户的临时 systemd 单元运行，退出全部会话或重启后可能需要重新启动。以下命令从项目根目录执行。
