@@ -11,6 +11,7 @@ dependencies = []
 
 [project.optional-dependencies]
 chunking = ["transformers==5.27.1"]
+embedding = ["transformers>=5.20.2,<6", "torch>=2.6", "numpy>=1.26"]
 parsing = ["mineru==4.5.4", "pypdf==7.2.0"]
 parser-trials = ["mineru==4.5.4", "docling==2.159.2"]
 

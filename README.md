@@ -129,3 +129,61 @@ python scripts/chunk_papers.py --retry-oversized
 普通表格优先整行分组。表头或单行过长时，按单元格边界及单元格内部的标点、空白进一步切分。分片的 `table_fragment` 通过相对首片的下标和字符范围引用题注、行名及表头。动态输入按预算补充提示，过长的提示用省略号标示，原文字段不截断。代码和公式优先按逻辑段或推导行切分，超长单行再按语句、运算符等边界细分。仍无可用边界的对象继续保留 `oversized_object`。
 
 `suspected_repetition` 表示长代码或公式中出现连续重复片段，可能来自上游解析异常。该标记可通过 blocks 的 chunk_ranges 定位，原文保留且参与切块。标记不代表已校正内容。
+
+## 4. 向量化
+
+在 Python 3.11 及以上环境使用 `python -m pip install -e '.[embedding]'` 安装可选依赖。默认从切块使用的本地 Qwen3-Embedding-4B 目录加载分词器和模型权重，优先使用 CUDA。只有 CPU 版 PyTorch 时会使用 CPU，推理较慢。
+
+```bash
+python scripts/embed_papers.py --doc-id Traditional-ST-2019-AAAI-ASTGCN
+python scripts/embed_papers.py --batch-size 16
+```
+
+支持重复指定 `--doc-id`，可用 `--config`、`--model`、`--device cuda:0` 指定配置、模型目录和设备。每篇独立写入 `data/processed/<doc_id>/embeddings.npz`。第 i 行 `vectors` 对应 `chunk_ids[i]` 和 document.json 的 `chunks[i]`。向量是 2560 维 float32 单位向量，点积即余弦相似度。登记状态保持 `chunked`，此步骤不建立索引。
+
+重复运行时检查文档摘要、模型签名、块标识和向量有效性。模型签名包含流程版本、模型目录、权重及 JSON 文件的大小和修改时间。更换推理环境或修改动态上下文逻辑后，可用 `--force` 强制重算。切块更新后请重新运行向量化，再使用输出。单篇失败会保留原有文件，退出码 2 表示存在失败，1 表示启动失败。避免与切块任务同时写入同一篇论文。
+
+在 Python 中查看一篇论文里与问题最相似的原文块。查询端自动添加任务指令。
+
+```python
+import json
+from pathlib import Path
+
+import numpy as np
+from fiona.embedding import Encoder
+
+folder = Path("data/processed/Traditional-ST-2019-AAAI-ASTGCN")
+doc = json.loads((folder / "document.json").read_bytes())
+query = Encoder().query("How does ASTGCN capture temporal dependencies?")
+with np.load(folder / "embeddings.npz", allow_pickle=False) as data:
+    scores = data["vectors"] @ query
+    i = int(scores.argmax())
+    assert data["chunk_ids"][i] == doc["chunks"][i]["chunk_id"]
+    print(data["chunk_ids"][i], scores[i], doc["chunks"][i]["content"])
+```
+
+### 本机跨环境运行
+
+本机 `fiona` 环境可用上面的标准命令在 CPU 上运行。`myenv` 有 CUDA 版 PyTorch，但 Python 3.10 无法导入登记模块。可在项目根目录用下面的方式复用 GPU，先用 `fiona` 读登记表，再用 `myenv` 调用同一个单篇编码函数。示例选择物理 GPU 4，遇到失败会中止，重新运行会跳过已完成的论文。
+
+```bash
+set -o pipefail
+conda run -n fiona python -c '
+from fiona.ingestion.models import PaperState
+from fiona.ingestion.repository import PaperRepository
+from fiona.utils.config import load_config
+config = load_config()
+repo = PaperRepository(config.ingestion.registry_path)
+repo.load()
+for paper in repo.get_by_state(PaperState.CHUNKED):
+    print(config.project.root / "data/processed" / paper.doc_id)
+' | CUDA_VISIBLE_DEVICES=4 PYTHONPATH=src conda run --no-capture-output -n myenv python -c '
+import sys
+from pathlib import Path
+from fiona.embedding import Encoder, embed_document
+encoder = Encoder()
+for line in sys.stdin:
+    folder = Path(line.rstrip("\n"))
+    print(folder.name, embed_document(folder, encoder, batch_size=32), flush=True)
+'
+```
