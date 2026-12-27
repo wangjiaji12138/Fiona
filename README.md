@@ -53,3 +53,9 @@ python scripts/trial_mineru.py
 - [00 项目基础与环境搭建](docs/development/00-项目基础与环境搭建.md) 说明目录、依赖、验证和排错。
 - [01 文献数据接入](docs/development/01-文献数据接入.md) 说明配置分组、扫描与登记、隔离运行和错误处理。
 - [02 PDF 解析对照试验](docs/development/02-PDF解析对照试验.md) 说明两套框架的环境、权重、样本、导出和重试方式。
+
+## 3.1 文档清洗
+
+在 fiona 环境运行 `python scripts/clean_papers.py` 处理全部 `parsed` 论文。可重复指定 `--doc-id`，支持 `--config`。每篇成功后替换 `data/processed/<doc_id>/cleaned.json`，失败时保留上次结果。登记状态和解析文件保持不变。
+
+按阅读顺序读取 `blocks`，用 `page_idx` 和 `block_idx` 回查原块。图片路径相对于 `data/parsed/<doc_id>/`。默认只选 `role=evidence` 作为后续证据候选，包含脚注。署名区、致谢和参考文献等标为 `metadata`，页眉、页脚、页码标为 `layout`。保留原始章节路径和定位复核标记。首页署名区缺少明确摘要起点时，将超过 400 字符的长段视为疑似正文，和非 arXiv 侧栏一样标记 `needs_review` 并记录 `review_reason`。此阶段尚未还原参考文献条目或切块。
