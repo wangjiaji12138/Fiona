@@ -151,7 +151,7 @@ def embed_papers(config, encoder, doc_ids=None, *, batch_size=16, force=False):
     papers = (
         [repo.get(key) for key in dict.fromkeys(doc_ids)]
         if doc_ids
-        else [p for p in repo.papers_by_id.values() if p.state == PaperState.CHUNKED]
+        else [p for p in repo.papers_by_id.values() if p.state == PaperState.CHUNKED or (force and p.state == PaperState.INDEXED)]
     )
     root = config.project.root / "data/processed"
     if root.resolve() != root or root.is_relative_to(
@@ -165,10 +165,13 @@ def embed_papers(config, encoder, doc_ids=None, *, batch_size=16, force=False):
             if (
                 folder.resolve() != folder
                 or folder.parent != root
-                or paper.state != PaperState.CHUNKED
+                or paper.state not in (PaperState.CHUNKED, PaperState.INDEXED)
             ):
                 raise ValueError("目录或登记状态异常")
             size = embed_document(folder, encoder, batch_size, force)
+            if size and paper.state == PaperState.INDEXED:
+                paper.state = PaperState.CHUNKED
+                repo.save()
             total += size
             skipped += int(size == 0)
         except (

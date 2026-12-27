@@ -1,21 +1,38 @@
 # Fiona（曌）
 
-面向时空预测研究的文献 RAG Agent。支持外部 PDF 目录扫描、增量登记、MinerU 解析、原文定位、清洗、参考文献处理和论文切块。向量化、检索和问答待开发。
+面向时空预测研究的文献 RAG Agent。支持外部 PDF 目录扫描、增量登记、MinerU 解析、原文定位、清洗、参考文献处理、论文切块、向量化及 MySQL 和 Qdrant 入库。
 
 使用 Python 3.11 或更高版本。在已有的 Conda 环境中，从项目根目录运行以下命令。
 
 ```bash
 conda activate fiona
-python -m pip install -e .
+python -m pip install -e '.[storage]'
 python -I -c "import fiona; print(fiona.__file__)"
 python -m pip check
 ```
 
 导入路径应指向本仓库的 `src/fiona/__init__.py`。
 
+## 本机数据库
+
+本机已初始化专用数据库。服务以当前用户的临时 systemd 单元运行，退出全部会话或重启后可能需要重新启动。以下命令从项目根目录执行。
+
+```bash
+scripts/storage.sh start
+scripts/storage.sh status
+scripts/storage.sh sql -e 'SELECT state, COUNT(*) FROM papers GROUP BY state'
+# 每次完成新增论文的向量化后运行
+python scripts/store_papers.py
+# 无需使用时可运行 scripts/storage.sh stop
+```
+
+MySQL 使用本地套接字，表结构见 [schema.sql](configs/schema.sql)。默认登记配置指向 `data/private/client.cnf`，原始 `data/papers.json` 仅作迁移快照。隔离测试仍可在独立配置中指定 JSON 登记文件。Qdrant 仅监听 127.0.0.1:6333，密钥保存在 `data/private/qdrant.env`。请勿提交或分享 `data/private/`。数据库文件分别位于 `data/mysql/` 和 `data/qdrant/`。
+
+入库按篇处理。MySQL 保存正文、结构及来源，图片路径相对于 `data/parsed/<doc_id>/`。Qdrant 的 `paper_chunks` 保存 2560 维余弦向量和基于正文的 BM25 稀疏向量。仅在两边写入完成后将论文标为 `indexed`。两库没有跨库事务，查询时应核对登记状态和索引指纹。失败后排除原因再运行入库脚本。普通运行跳过指纹未变的已索引文献，修复丢失的索引点时加 `--force`。避免与切块、向量化同时运行。
+
 ## 文献登记
 
-默认读取 [配置文件](configs/settings.toml) 指定的 `/data2/wangjiaji/papers/`。运行登记命令会在有新增记录时创建或更新 `data/papers.json`，原始 PDF 保持原位。请勿同时运行多个写入进程。
+默认读取 [配置文件](configs/settings.toml) 指定的 `/data2/wangjiaji/papers/`。运行登记命令会在有新增记录时更新 MySQL 的 `papers` 表，原始 PDF 保持原位。请勿同时运行多个写入进程。
 
 ```bash
 python scripts/ingest_papers.py

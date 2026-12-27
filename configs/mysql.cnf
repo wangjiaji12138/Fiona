@@ -1,0 +1,6 @@
+[mysqld]
+skip-networking
+mysqlx=OFF
+skip-log-bin
+innodb_buffer_pool_size=128M
+secure-file-priv=NULL

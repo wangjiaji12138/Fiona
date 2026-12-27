@@ -1,4 +1,4 @@
-"""以 JSON 持久化 doc_id 到文献的映射。"""
+"""以 MySQL 或 JSON 持久化 doc_id 到文献的映射。"""
 
 import json
 import os
@@ -15,6 +15,12 @@ class PaperRepository:
 
     def load(self) -> None:
         records: dict[str, Paper] = {}
+        if self.path.suffix == ".cnf":
+            from fiona.database import load_rows
+            rows = load_rows(self.path)
+            self.papers_by_id = {r["doc_id"]: Paper.from_dict(r) for r in rows}
+            self.original = {r["doc_id"]: r for r in rows}
+            return
         try:
             stream = self.path.open(encoding="utf-8")
         except FileNotFoundError:
@@ -58,6 +64,12 @@ class PaperRepository:
         self.papers_by_id[paper.doc_id] = paper
 
     def save(self) -> None:
+        if self.path.suffix == ".cnf":
+            from fiona.database import save_rows
+            rows = [paper.to_dict() for paper in self.papers_by_id.values()]
+            save_rows(self.path, rows, self.original)
+            self.original = {r["doc_id"]: r for r in rows}
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=self.path.parent, delete=False

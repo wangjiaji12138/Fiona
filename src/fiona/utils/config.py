@@ -19,8 +19,8 @@ class IngestionConfig:
 
     def __post_init__(self) -> None:
         target = self.registry_path
-        if target.suffix != ".json" or target.is_symlink():
-            raise ValueError("登记文件必须是非符号链接的 .json 路径")
+        if target.suffix not in {".json", ".cnf"} or target.is_symlink():
+            raise ValueError("登记文件必须是非符号链接的 .json 或 .cnf 路径")
         if target.resolve().is_relative_to(self.papers_dir.resolve()):
             raise ValueError("登记文件必须位于外部文献库之外")
 

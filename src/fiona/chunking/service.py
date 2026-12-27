@@ -39,7 +39,8 @@ def process_one(folder, paper, tokenizer):
 def chunk_papers(config: AppConfig, tokenizer, doc_ids=None, *, force=False, retry_oversized=False):
     repo = PaperRepository(config.ingestion.registry_path)
     repo.load()
-    allowed = {PaperState.PARSED, PaperState.CHUNKED}
+    ready = {PaperState.CHUNKED, PaperState.INDEXED}
+    allowed = {PaperState.PARSED, *ready}
     papers = (
         [repo.get(key) for key in dict.fromkeys(doc_ids)]
         if doc_ids
@@ -57,23 +58,24 @@ def chunk_papers(config: AppConfig, tokenizer, doc_ids=None, *, force=False, ret
                 raise ValueError("目录或登记状态异常")
             target = folder / "document.json"
             if retry_oversized:
-                if paper.state != PaperState.CHUNKED or not target.is_file():
+                if paper.state not in ready or not target.is_file():
                     skipped += 1
                     continue
                 old = json.loads(target.read_bytes())
                 if not any("oversized_object" in b.get("chunk_reviews", []) for b in old["blocks"]):
                     skipped += 1
                     continue
-            elif paper.state == PaperState.CHUNKED and not force and target.is_file():
+            elif paper.state in ready and not force and target.is_file():
                 skipped += 1
                 continue
             doc = process_one(folder, paper, tokenizer)
             if paper.state != PaperState.CHUNKED:
+                previous = paper.state
                 paper.state = PaperState.CHUNKED
                 try:
                     repo.save()
                 except Exception:
-                    paper.state = PaperState.PARSED
+                    paper.state = previous
                     raise
             counts["chunks"] += len(doc["chunks"])
             for block in doc["blocks"]:
