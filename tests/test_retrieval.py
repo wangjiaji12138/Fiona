@@ -1,0 +1,70 @@
+import json
+import unittest
+from unittest.mock import Mock, patch
+
+from fiona.query import Translator, parse_plan
+from fiona.retrieval import fuse, hydrate, recall
+
+
+def plan():
+    return {
+        "query_en": "Which models use adaptive graphs?",
+        "keywords": ["adaptive graph", "AGCRN"],
+        "filters": {"year": {"gt": 2023}, "venue": "KDD"},
+    }
+
+
+class RetrievalTest(unittest.TestCase):
+    def test_bad_output_never_falls_back(self):
+        translate = Translator.__new__(Translator)
+        translate.generate = Mock(return_value="invalid")
+        with self.assertRaises(ValueError):
+            translate("中文问题")
+        self.assertEqual(translate.generate.call_count, 2)
+
+    def test_invalid_filters(self):
+        for filters in [
+            {"year": True},
+            {"year": {"gt": 2025, "lte": 2024}},
+            {"venue": "AAAI"},
+            {"sql": "x"},
+        ]:
+            with self.assertRaises(ValueError):
+                parse_plan(json.dumps(dict(plan(), filters=filters)), "KDD")
+
+    @patch("fiona.retrieval.qdrant", return_value=[{"points": []}, {"points": []}])
+    def test_keyword_only_and_filters(self, api):
+        encoder = Mock()
+        encoder.query.return_value.tolist.return_value = [0.5]
+        recall(plan(), encoder, 50)
+        encoder.query.assert_called_once_with(plan()["query_en"])
+        dense, sparse = api.call_args.args[2]["searches"]
+        self.assertEqual(
+            sparse["query"], {"text": "adaptive graph AGCRN", "model": "qdrant/bm25"}
+        )
+        self.assertEqual(dense["filter"], sparse["filter"])
+        self.assertEqual(
+            dense["filter"]["must"],
+            [
+                {"key": "year", "range": {"gt": 2023}},
+                {"key": "venue", "match": {"value": "KDD"}},
+            ],
+        )
+
+    def test_rrf_and_stale_fingerprint(self):
+        def point(chunk):
+            return {
+                "payload": {"doc_id": "p", "chunk_id": chunk, "fingerprint": "current"}
+            }
+
+        ranked = fuse([point("a"), point("b")], [point("b"), point("c")])
+        self.assertEqual(ranked[0][0][1], "b")
+        self.assertAlmostEqual(ranked[0][1]["rrf_score"], 1 / 62 + 1 / 61)
+        cursor = Mock()
+        cursor.fetchall.return_value = [
+            dict(point("b")["payload"], fingerprint="old"),
+            dict(point("a")["payload"], section_path='["Methods"]'),
+        ]
+        (row,) = hydrate(cursor, ranked, "model", 1)
+        self.assertEqual(row["section_path"], ["Methods"])
+        self.assertEqual(row["chunk_id"], "a")

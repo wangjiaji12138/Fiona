@@ -2,9 +2,10 @@
 
 import re
 from html import unescape
-from pathlib import Path
 
-MODEL = Path("~/.cache/fiona/embedding/Qwen3-Embedding-4B")
+from fiona.models import EMBEDDING_MODEL
+
+MODEL = EMBEDDING_MODEL
 LIMIT = 512
 WINDOW = 64
 PLACEHOLDERS = {"equation": "[公式]", "table": "[表格]", "code": "[代码]"}

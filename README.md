@@ -1,6 +1,6 @@
 # Fiona（曌）
 
-面向时空预测研究的文献 RAG Agent。支持外部 PDF 目录扫描、增量登记、MinerU 解析、原文定位、清洗、参考文献处理、论文切块、向量化及 MySQL 和 Qdrant 入库。
+面向时空预测研究的文献 RAG Agent。支持外部 PDF 目录扫描、增量登记、MinerU 解析、原文定位、清洗、参考文献处理、论文切块、向量化、MySQL 和 Qdrant 入库及混合检索。
 
 使用 Python 3.11 或更高版本。在已有的 Conda 环境中，从项目根目录运行以下命令。
 
@@ -103,7 +103,7 @@ docker run --rm -p 127.0.0.1:8070:8070 lfoppiano/grobid:0.8.2-crf
 
 ## 3.3 论文切块
 
-使用已有的 cleaned.json 和 references.json，检查二者的版本与内容摘要。无需启动 GROBID 或加载模型权重。新环境可用 `python -m pip install -e '.[chunking]'` 安装依赖，分词器默认读取 `~/.cache/fiona/embedding/Qwen3-Embedding-4B`，也可用 `--tokenizer` 指定本地目录。
+使用已有的 cleaned.json 和 references.json，检查二者的版本与内容摘要。无需启动 GROBID 或加载模型权重。新环境可用 `python -m pip install -e '.[chunking]'` 安装依赖，分词器默认读取 `models/Qwen3-Embedding-4B`，也可用 `--tokenizer` 指定本地目录。
 
 ```bash
 conda activate fiona
@@ -179,28 +179,35 @@ with np.load(folder / "embeddings.npz", allow_pickle=False) as data:
     print(data["chunk_ids"][i], scores[i], doc["chunks"][i]["content"])
 ```
 
-### 本机跨环境运行
+### 本机 GPU 与模型路径
 
-本机 `fiona` 环境可用上面的标准命令在 CPU 上运行。`myenv` 有 CUDA 版 PyTorch，但 Python 3.10 无法导入登记模块。可在项目根目录用下面的方式复用 GPU，先用 `fiona` 读登记表，再用 `myenv` 调用同一个单篇编码函数。示例选择物理 GPU 4，遇到失败会中止，重新运行会跳过已完成的论文。
+本机 `fiona` 环境使用 Python 3.14、PyTorch 2.14.1+cu126 和 torchvision 0.29.1+cu126，依赖见 `requirements.lock.txt`。模型入口统一在 `models/`，路径常量见 `src/fiona/models.py`。该目录不提交 Git。当前机器的前两个入口为目录软链接，保留原权重和向量签名。迁移时需要重新创建链接或准备本地权重，Embedding 的真实路径或文件时间变化后需重新向量化并入库。
+
+| 项目入口 | 本机权重位置 |
+|---|---|
+| `models/Qwen3-8B` | `/data2/wangjiaji/Mini Post-Training Lab/models/base/Qwen3-8B` |
+| `models/Qwen3-Embedding-4B` | `~/.cache/fiona/embedding/Qwen3-Embedding-4B` |
+| `models/Qwen3-Reranker-4B` | 直接下载到该目录，留给 6.6 |
 
 ```bash
-set -o pipefail
-conda run -n fiona python -c '
-from fiona.ingestion.models import PaperState
-from fiona.ingestion.repository import PaperRepository
-from fiona.utils.config import load_config
-config = load_config()
-repo = PaperRepository(config.ingestion.registry_path)
-repo.load()
-for paper in repo.get_by_state(PaperState.CHUNKED):
-    print(config.project.root / "data/processed" / paper.doc_id)
-' | CUDA_VISIBLE_DEVICES=4 PYTHONPATH=src conda run --no-capture-output -n myenv python -c '
-import sys
-from pathlib import Path
-from fiona.embedding import Encoder, embed_document
-encoder = Encoder()
-for line in sys.stdin:
-    folder = Path(line.rstrip("\n"))
-    print(folder.name, embed_document(folder, encoder, batch_size=32), flush=True)
-'
+conda activate fiona
+hf download Qwen/Qwen3-Reranker-4B --local-dir models/Qwen3-Reranker-4B
 ```
+
+## 6. 混合检索（6.1–6.5）
+
+启动本机数据库后在项目根目录执行。示例使用物理 GPU 4，进程内编号为 0。
+
+```bash
+conda activate fiona
+scripts/storage.sh start
+CUDA_VISIBLE_DEVICES=4 python scripts/search_papers.py '2023年以后有哪些时空预测模型使用了自适应邻接矩阵？' --device cuda:0
+```
+
+1. Qwen3-8B 关闭思考模式，输出英文问题、关键词和显式过滤条件。结构校验失败时重试一次，仍失败则停止。
+2. 复用 `Encoder.query()` 编码英文问题。BM25 只接收关键词。两路默认各取 50 条，可用 `--limit` 调整。
+3. 两路共享 Qdrant 前置过滤。支持年份或年份范围、会议、领域、论文 ID 和证据类型的组合。
+4. 按从 1 开始的排名对两路的 `1/(60+排名)` 求和，缺席的路贡献为 0。默认返回 20 条，可用 `--top-k` 调整。
+5. 批量回查 MySQL，跳过未完成索引、模型签名或指纹不匹配的候选，按融合顺序递补。JSON 包含查询计划、两路排名、融合分数、论文标题、章节路径、正文及来源标识。有效候选不足时按实际数量返回。
+
+当前输出为融合候选。6.6 将使用标题、章节路径和正文进行重排序并选取 Top 4。
