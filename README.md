@@ -1,6 +1,6 @@
 # Fiona（曌）
 
-面向时空预测研究的文献 RAG Agent。已实现外部 PDF 目录扫描与增量登记，使用临时目录通过测试。已完成三篇 PDF 的双解析器试验，选定 MinerU Standard。Docling 仅留存。已支持增量解析、原文定位和元数据回写。检索和问答待开发。
+面向时空预测研究的文献 RAG Agent。支持外部 PDF 目录扫描、增量登记、MinerU 解析、原文定位、清洗、参考文献处理和论文切块。向量化、检索和问答待开发。
 
 使用 Python 3.11 或更高版本。在已有的 Conda 环境中，从项目根目录运行以下命令。
 
@@ -83,3 +83,37 @@ docker run --rm -p 127.0.0.1:8070:8070 lfoppiano/grobid:0.8.2-crf
 全程使用本地程序和 GROBID，不调用大语言模型。缺题名保留 null，异常按原因计数并保留来源，不逐条人工修订。控制台只输出本次处理的汇总和最多三个失败示例。
 
 根据 cleaned.json 内容摘要和处理规则版本跳过已成功的文献。缺题名不会触发重复请求，接口失败的文献下次重试。更新 GROBID 模型或原始 PDF 文本层后，可用 `--force` 重算指定范围。修改解析规则时递增 `PIPELINE_VERSION`。
+
+## 3.3 论文切块
+
+使用已有的 cleaned.json 和 references.json，检查二者的版本与内容摘要。无需启动 GROBID 或加载模型权重。新环境可用 `python -m pip install -e '.[chunking]'` 安装依赖，分词器默认读取 `~/.cache/fiona/embedding/Qwen3-Embedding-4B`，也可用 `--tokenizer` 指定本地目录。
+
+```bash
+conda activate fiona
+python scripts/chunk_papers.py \
+  --doc-id Traditional-ST-2019-AAAI-ASTGCN \
+  --doc-id Traditional-ST-2018-ICLR-DCRNN \
+  --doc-id Others-2017-NeurIPS-Attention-Is-All-You-Need
+
+# 样本检查后处理余下论文
+python scripts/chunk_papers.py
+```
+
+每篇输出 `data/processed/<doc_id>/document.json`，写入成功后登记为 `chunked`。默认跳过已有结果的 chunked 论文，重算时加 `--force`，可与 `--doc-id` 合用。支持 `--config`。退出码 1 表示启动失败，2 表示部分论文处理失败。请勿与其他写登记表的命令并发运行。
+
+- `sections` 按 section_id 索引。已切块原文只保存在 chunks 的 content 中。blocks 的 chunk_ranges 与 chunks 的 source_blocks 均记录字段名、原字段范围 start/end 和块内范围 chunk_start/chunk_end，按 Unicode 字符从零起算，左闭右开。图片通过 image_chunks 和 image_source 回查。
+- `objects` 标注公式、代码、表格的块内范围。表格分片的 shared_prefix 引用首片的题注和表头。无可用文字、题注缺失或归属不明、无法安全拆分的超长对象在 blocks 的 chunk_reviews 中标注。超限对象保留原文，暂不向量化。参考文献来源和复核记录仍从 references.json 查阅。
+- 动态输入只使用直接邻块，同节每侧最多 64 个正文 Token，跨节使用章节名。初切预留分隔符和特殊 Token 的空间，拼接后按实际分词计数，必要时再切正文或缩短窗口。含特殊 Token 在内最多 512 个 Token。
+
+在 Python 中查看指定块实际送入向量模型的文本（下标从 0 开始）。
+
+```python
+import json
+from pathlib import Path
+from fiona.chunking.context import count, embedding_text, load_tokenizer
+
+doc = json.loads(Path("data/processed/Traditional-ST-2019-AAAI-ASTGCN/document.json").read_bytes())
+tokenizer = load_tokenizer()
+text = embedding_text(doc, 0, tokenizer)
+print(count(tokenizer, text, special=True), text)
+```
