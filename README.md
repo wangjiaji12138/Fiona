@@ -187,14 +187,14 @@ with np.load(folder / "embeddings.npz", allow_pickle=False) as data:
 |---|---|
 | `models/Qwen3-8B` | `/data2/wangjiaji/Mini Post-Training Lab/models/base/Qwen3-8B` |
 | `models/Qwen3-Embedding-4B` | `~/.cache/fiona/embedding/Qwen3-Embedding-4B` |
-| `models/Qwen3-Reranker-4B` | 直接下载到该目录，留给 6.6 |
+| `models/Qwen3-Reranker-4B` | 直接下载到该目录，用于精排 |
 
 ```bash
 conda activate fiona
 hf download Qwen/Qwen3-Reranker-4B --local-dir models/Qwen3-Reranker-4B
 ```
 
-## 6. 混合检索（6.1–6.5）
+## 6. 混合检索（6.1–6.6）
 
 启动本机数据库后在项目根目录执行。示例使用物理 GPU 4，进程内编号为 0。
 
@@ -207,7 +207,8 @@ CUDA_VISIBLE_DEVICES=4 python scripts/search_papers.py '2023年以后有哪些�
 1. Qwen3-8B 关闭思考模式，输出英文问题、关键词和显式过滤条件。结构校验失败时重试一次，仍失败则停止。
 2. 复用 `Encoder.query()` 编码英文问题。BM25 只接收关键词。两路默认各取 50 条，可用 `--limit` 调整。
 3. 两路共享 Qdrant 前置过滤。支持年份或年份范围、会议、领域、论文 ID 和证据类型的组合。
-4. 按从 1 开始的排名对两路的 `1/(60+排名)` 求和，缺席的路贡献为 0。默认返回 20 条，可用 `--top-k` 调整。
+4. 按从 1 开始的排名对两路的 `1/(60+排名)` 求和，缺席的路贡献为 0。默认保留 20 条候选，可用 `--top-k` 调整。
 5. 批量回查 MySQL，跳过未完成索引、模型签名或指纹不匹配的候选，按融合顺序递补。JSON 包含查询计划、两路排名、融合分数、论文标题、章节路径、正文及来源标识。有效候选不足时按实际数量返回。
+6. Qwen3-Reranker-4B 将英文问题与每条候选的论文标题、章节路径、正文一起评分。默认每批 4 条，按 yes 和 no 两个 token 归一化后的 yes 分数降序返回 Top 4。同分沿用融合顺序，允许同一论文占多个位置。分数用于相对排序，不代表事实正确率。
 
-当前输出为融合候选。6.6 将使用标题、章节路径和正文进行重排序并选取 Top 4。
+`--rerank-k` 控制最终条数，`--top-k` 控制精排前的候选数。使用 `--no-rerank` 可跳过精排并查看全部融合候选。精排输出中的 `scores.rrf_rank` 从 1 开始，表示回查校验后的候选排名，`scores.rerank_score` 为精排分数。

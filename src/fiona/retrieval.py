@@ -1,4 +1,4 @@
-"""双路召回、RRF 排序及 MySQL 证据回查。"""
+"""双路召回、RRF 融合、MySQL 证据回查和精排。"""
 
 import json
 
@@ -7,6 +7,7 @@ from pymysql.cursors import DictCursor
 from fiona.database import connect
 from fiona.qdrant import qdrant
 from fiona.query import validate_filters
+from fiona.reranking import Reranker, rerank
 from fiona.utils.config import load_config
 
 
@@ -74,8 +75,10 @@ def hydrate(cur, ranked, signature, top_k):
     return results
 
 
-def search(question, translator, encoder, *, limit=50, top_k=20):
-    if min(limit, top_k) < 1:
+def search(
+    question, translator, encoder, *, limit=50, top_k=20, rerank_k=4, ranker=None
+):
+    if min(limit, top_k) < 1 or (rerank_k is not None and rerank_k < 1):
         raise ValueError("召回数量和返回数量必须为正数")
     plan = translator(question)
     ranked = fuse(*recall(plan, encoder, limit))
@@ -84,4 +87,8 @@ def search(question, translator, encoder, *, limit=50, top_k=20):
         db.cursor(DictCursor) as cur,
     ):
         results = hydrate(cur, ranked, encoder.signature, top_k)
+    if rerank_k is not None and results:
+        if ranker is None:
+            ranker = Reranker(device=encoder.device)
+        results = rerank(plan["query_en"], results, ranker, rerank_k)
     return {"question": question, "plan": plan, "results": results}
