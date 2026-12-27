@@ -164,6 +164,33 @@ class ChunkTests(unittest.TestCase):
         self.assertEqual(doc["blocks"][1]["content"], table)
         self.assertIn("oversized_object", doc["blocks"][1]["chunk_reviews"])
 
+    def test_wide_table_links_and_reconstruction(self):
+        header = "<tr><th>Model</th>" + "".join(f"<th>Col{i}</th>" for i in range(32)) + "</tr>"
+        row = "<tr><td>STX</td>" + "".join(f"<td>{i}.12345678</td>" for i in range(32)) + "</tr>"
+        raw = "<table>" + header + row + "</table>"
+        doc = self.make(block(raw, "table", captions=[{"content": "Table 9 Results"}]))
+        b = doc["blocks"][0]
+        self.assertNotIn("chunk_reviews", b)
+        self.assertEqual("".join(c["content"] for c in doc["chunks"][1:]), raw)
+        last = embedding_text(doc, len(doc["chunks"]) - 1, self.tok)
+        self.assertIn("Table 9 Results", last)
+        self.assertIn("STX", last)
+        self.assertIn("Col31", last)
+
+    def test_single_long_cell(self):
+        raw = "|task|value|\n|---|---|\n|city|" + "rainfall observation " * 100 + "|"
+        doc = self.make(block(raw, "table"))
+        self.assertEqual("".join(c["content"] for c in doc["chunks"]), raw)
+        self.assertIn("city", embedding_text(doc, len(doc["chunks"]) - 1, self.tok))
+
+    def test_single_line_logic(self):
+        for kind, raw in [("code", "step(x); " * 160), ("equation", "x + y + " * 200 + "z")]:
+            doc = self.make(block(raw, kind))
+            self.assertEqual("".join(c["content"] for c in doc["chunks"]), raw)
+            self.assertIn("suspected_repetition", doc["blocks"][0]["chunk_reviews"])
+            self.assertNotIn("oversized_object", doc["blocks"][0]["chunk_reviews"])
+            self.assertTrue(all(c["objects"][0]["type"] == kind for c in doc["chunks"]))
+
     def test_refine_context(self):
         doc = self.make(block("a", section="P" * 100), block("b" * 370), block("c", section="Q" * 100))
         self.assertGreater(len(doc["blocks"][1]["chunk_ranges"]), 1)
@@ -204,7 +231,13 @@ class ChunkTests(unittest.TestCase):
             self.assertEqual(chunk_papers(cfg, self.tok), 0)
             self.assertEqual(json.loads(registry.read_text())[0]["state"], "chunked")
             saved = (folder / "document.json").read_bytes()
+            old = json.loads(saved)
+            old["blocks"][0]["chunk_reviews"] = ["oversized_object"]
+            (folder / "document.json").write_text(json.dumps(old))
+            self.assertEqual(chunk_papers(cfg, self.tok, retry_oversized=True), 0)
+            self.assertEqual((folder / "document.json").read_bytes(), saved)
             (folder / "cleaned.json").write_bytes(raw + b" ")
+            self.assertEqual(chunk_papers(cfg, self.tok, retry_oversized=True), 0)
             self.assertEqual(chunk_papers(cfg, self.tok), 0)
             self.assertEqual(chunk_papers(cfg, self.tok, force=True), 2)
             self.assertEqual((folder / "document.json").read_bytes(), saved)

@@ -5,6 +5,7 @@ import re
 from copy import deepcopy
 
 from .context import LIMIT, WINDOW, clip, count, embedding_text
+from .oversized import repeated_text, subdivide, table_fragments
 from .structure import VISUAL, groups, review, sections, spans
 
 TARGET = LIMIT - 2 * WINDOW - 8
@@ -107,9 +108,18 @@ def partition(parts, tokenizer, target):
                 for line in part.text.splitlines(keepends=True):
                     pieces.append(part.slice(start, start + len(line)))
                     start += len(line)
+        expanded = []
         for piece in pieces:
             if count(tokenizer, piece.text, True) > LIMIT:
-                return []
+                if piece.kind not in {"code", "equation"}:
+                    return []
+                fragments = subdivide(piece, tokenizer, target)
+                if not fragments:
+                    return []
+                expanded.extend(fragments)
+            else:
+                expanded.append(piece)
+        for piece in expanded:
             if (
                 current
                 and piece.text.strip()
@@ -157,7 +167,10 @@ def build_document(cleaned, refs, metadata, tokenizer):
             "objects": [],
         }
         if shared:
-            chunk["shared_prefix"] = shared
+            if "links" in shared:
+                chunk["table_fragment"] = shared
+            else:
+                chunk["shared_prefix"] = shared
         for span, start, end in offsets:
             b = blocks[span.block]
             mapping = {
@@ -216,9 +229,21 @@ def build_document(cleaned, refs, metadata, tokenizer):
                 for pack in packs[1:]:
                     plan(pack, run, "table", shared)
                 continue
+            fragments = table_fragments(parts, table, tokenizer, TARGET)
+            if fragments:
+                for piece, links in fragments:
+                    plan([piece], run, "table", links)
+                continue
             pieces = []
         else:
             pieces = partition(parts, tokenizer, TARGET)
+            for p in parts:
+                if (
+                    p.kind in {"equation", "code"}
+                    and count(tokenizer, p.text, True) > LIMIT
+                    and repeated_text(p.text)
+                ):
+                    review(blocks[p.block], "suspected_repetition")
         if not pieces or any(
             not join(group)[0].strip() or count(tokenizer, join(group)[0], True) > LIMIT for group in pieces
         ):
@@ -243,7 +268,9 @@ def build_document(cleaned, refs, metadata, tokenizer):
         for parts, run, kind, shared in plans:
             if kind == "table" and not shared:
                 table_index = len(chunks)
-            emit(parts, run, kind, dict(shared, chunk_index=table_index) if shared else None)
+            if shared and "end" in shared:
+                shared = dict(shared, chunk_index=table_index)
+            emit(parts, run, kind, shared)
         if attempt == 3:
             break
         refined = []

@@ -117,3 +117,15 @@ tokenizer = load_tokenizer()
 text = embedding_text(doc, 0, tokenizer)
 print(count(tokenizer, text, special=True), text)
 ```
+
+### 仅重试超长对象
+
+```bash
+python scripts/chunk_papers.py --retry-oversized
+```
+
+仅选择已有 document.json 且包含 `oversized_object` 的 chunked 论文，逐篇从原有清洗和参考文献结果重新生成完整文档。可重复传入 `--doc-id` 缩小范围。重算会改变后续 chunk_id 和邻接关系。统计为本次重算论文的所有标记，原有题注和无文本标记也会计入。
+
+普通表格优先整行分组。表头或单行过长时，按单元格边界及单元格内部的标点、空白进一步切分。分片的 `table_fragment` 通过相对首片的下标和字符范围引用题注、行名及表头。动态输入按预算补充提示，过长的提示用省略号标示，原文字段不截断。代码和公式优先按逻辑段或推导行切分，超长单行再按语句、运算符等边界细分。仍无可用边界的对象继续保留 `oversized_object`。
+
+`suspected_repetition` 表示长代码或公式中出现连续重复片段，可能来自上游解析异常。该标记可通过 blocks 的 chunk_ranges 定位，原文保留且参与切块。标记不代表已校正内容。

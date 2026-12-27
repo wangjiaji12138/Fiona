@@ -1,5 +1,7 @@
 """从原文字符范围生成窗口，所有长度均以实际分词结果为准。"""
 
+import re
+from html import unescape
 from pathlib import Path
 
 MODEL = Path("~/.cache/fiona/embedding/Qwen3-Embedding-4B")
@@ -72,6 +74,11 @@ def embedding_text(document, index, tokenizer, *, shrink=True):
         ref = chunk["shared_prefix"]
         body = chunks[ref["chunk_index"]]["content"][: ref["end"]] + body
 
+    if "table_fragment" in chunk:
+        hint = table_hint(chunks, index, tokenizer)
+        if hint:
+            body = hint + "\n" + body
+
     def neighbor(delta, budget):
         pos = index + delta
         if not budget or not 0 <= pos < len(chunks):
@@ -95,3 +102,30 @@ def embedding_text(document, index, tokenizer, *, shrink=True):
         side = max(range(2), key=lambda i: count(tokenizer, sides[i]))
         budgets[side] //= 2
         sides[side] = neighbor((-1, 1)[side], budgets[side])
+
+
+def table_hint(chunks, index, tokenizer):
+    info = chunks[index]["table_fragment"]
+    base = index - info["offset"]
+    body = chunks[index]["content"]
+    hints = []
+    for name, size in (("caption", 48), ("row", 24), ("header", LIMIT)):
+        spans = info["links"].get(name, [])
+        values = []
+        for j, a, b in spans:
+            raw = chunks[base + j]["content"][a:b]
+            values.append(
+                unescape(re.sub(r"</?(?:table|tbody|thead|tr|td|th)\b[^>]*>", " ", raw, flags=re.IGNORECASE))
+            )
+        value = " ".join(" ".join(values).split())
+        if value:
+            available = LIMIT - count(tokenizer, "\n".join([*hints, body]), True) - 4
+            budget = min(available, size)
+            if budget < 4:
+                continue
+            candidate = clip(tokenizer, value, budget)
+            if candidate != value:
+                candidate = clip(tokenizer, value, budget - 3) + "…"
+            if count(tokenizer, "\n".join([*hints, candidate, body]), True) <= LIMIT:
+                hints.append(candidate)
+    return "\n".join(hints)
