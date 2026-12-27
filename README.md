@@ -59,3 +59,27 @@ python scripts/trial_mineru.py
 在 fiona 环境运行 `python scripts/clean_papers.py` 处理全部 `parsed` 论文。可重复指定 `--doc-id`，支持 `--config`。每篇成功后替换 `data/processed/<doc_id>/cleaned.json`，失败时保留上次结果。登记状态和解析文件保持不变。
 
 按阅读顺序读取 `blocks`，用 `page_idx` 和 `block_idx` 回查原块。图片路径相对于 `data/parsed/<doc_id>/`。默认只选 `role=evidence` 作为后续证据候选，包含脚注。署名区、致谢和参考文献等标为 `metadata`，页眉、页脚、页码标为 `layout`。保留原始章节路径和定位复核标记。首页署名区缺少明确摘要起点时，将超过 400 字符的长段视为疑似正文，和非 arXiv 侧栏一样标记 `needs_review` 并记录 `review_reason`。此阶段尚未还原参考文献条目或切块。
+
+## 3.2 参考文献
+
+先运行 3.1 清洗。本机 GROBID 0.8.2 CRF 和配套 Java 17 安装在 `~/grobid/`，同一台机器上的项目可共用 `127.0.0.1:8070`。若服务尚未启动，在任意目录另开终端运行以下命令，保持该终端打开。
+
+```bash
+grobid
+```
+
+启动命令位于 `~/.local/bin/grobid`，仅为该进程设置 JAVA_HOME。使用 `curl -fsS http://127.0.0.1:8070/api/isalive` 检查服务，返回 `true` 即可使用。所有项目用完后，在启动终端按 Ctrl+C 停止服务。
+
+在其他机器上也可通过 Docker 启动同版本服务。
+
+```bash
+docker run --rm -p 127.0.0.1:8070:8070 lfoppiano/grobid:0.8.2-crf
+```
+
+服务就绪后，在 fiona 环境运行 `python scripts/process_references.py`。支持重复指定 `--doc-id` 和自定义 `--config`。脚本只向本机发送引用文本，关闭外部书目补全。默认增量处理 parsed 论文，保持登记状态不变。
+
+每篇结果写入 `data/processed/<doc_id>/references.json`。按位置对应 `references` 与 `sources`，`reviews.position` 从 0 起算。来源默认是原始块，start/end 为块内左闭右开字符范围。原文同页方括号编号恰好缺一条时，尝试用 pypdf 回查。补回项的 source 为 pdf_text，字符范围相对该页 extract_text() 的结果。跳号仍保留复核记录。
+
+全程使用本地程序和 GROBID，不调用大语言模型。缺题名保留 null，异常按原因计数并保留来源，不逐条人工修订。控制台只输出本次处理的汇总和最多三个失败示例。
+
+根据 cleaned.json 内容摘要和处理规则版本跳过已成功的文献。缺题名不会触发重复请求，接口失败的文献下次重试。更新 GROBID 模型或原始 PDF 文本层后，可用 `--force` 重算指定范围。修改解析规则时递增 `PIPELINE_VERSION`。
