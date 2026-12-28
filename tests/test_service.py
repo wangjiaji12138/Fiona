@@ -12,10 +12,20 @@ if not all(
 import pymupdf
 from fastapi.testclient import TestClient
 
+from fiona.query import QueryPlanError
 from fiona.service import create_app
 
 
 class ServiceTests(unittest.TestCase):
+    def test_query_plan_error(self):
+        with (
+            TestClient(create_app()) as client,
+            patch("fiona.service.ask", side_effect=QueryPlanError),
+        ):
+            response = client.post("/ask", json={"question": "AGCRN是什么"})
+            self.assertEqual(response.status_code, 422)
+            self.assertIn("查询计划", response.json()["detail"])
+
     def test_page_and_pdf(self):
         with (
             TemporaryDirectory() as directory,

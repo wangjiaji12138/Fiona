@@ -1,5 +1,7 @@
 # Fiona（曌）
 
+> **日常启动与重启** 请看 [使用说明](使用说明.md)。本机在项目根目录执行 `./scripts/fiona.sh restart` 即可启动或重启问答服务，执行 `./scripts/fiona.sh status` 查看状态。
+
 面向时空预测研究的文献 RAG Agent。支持外部 PDF 目录扫描、增量登记、MinerU 解析、原文定位、清洗、参考文献处理、论文切块、向量化、MySQL 和 Qdrant 入库及混合检索。
 
 使用 Python 3.11 或更高版本。在已有的 Conda 环境中，从项目根目录运行以下命令。
@@ -27,7 +29,7 @@ export DEEPSEEK_API_KEY
 
 ## 文献问答与原文核查
 
-在本机模型、MySQL、Qdrant 和索引就绪后，从项目根目录启动。请先按上节设置密钥。问答会将问题、候选原文、阅读笔记与草稿发送给 DeepSeek，并产生 API 用量。原始 PDF 留在本机。
+日常使用请按[使用说明](使用说明.md)启动。以下为开发时手动前台运行的方法，若后台服务已启动，请先执行 `./scripts/fiona.sh stop` 释放端口。请先按上节设置密钥。问答会将问题、候选原文、阅读笔记与草稿发送给 DeepSeek，并产生 API 用量。原始 PDF 留在本机。
 
 ```bash
 conda activate fiona
@@ -241,7 +243,7 @@ scripts/storage.sh start
 CUDA_VISIBLE_DEVICES=4 python scripts/search_papers.py '2023年以后有哪些时空预测模型使用了自适应邻接矩阵？' --device cuda:0
 ```
 
-1. Qwen3-8B 关闭思考模式，输出英文问题、关键词和显式过滤条件。结构校验失败时重试一次，仍失败则停止。
+1. Qwen3-8B 关闭思考模式，使用 XGrammar 按 JSON Schema 约束解码，输出英文问题、关键词和显式过滤条件。已有环境可运行 `python -m pip install -e '.[embedding]'` 安装依赖。计划校验失败时重试一次，仍失败则停止。
 2. 复用 `Encoder.query()` 编码英文问题。BM25 只接收关键词。两路默认各取 50 条，可用 `--limit` 调整。
 3. 两路共享 Qdrant 前置过滤。支持年份或年份范围、会议、领域、论文 ID 和证据类型的组合。
 4. 按从 1 开始的排名对两路的 `1/(60+排名)` 求和，缺席的路贡献为 0。默认保留 20 条候选，可用 `--top-k` 调整。
@@ -249,3 +251,16 @@ CUDA_VISIBLE_DEVICES=4 python scripts/search_papers.py '2023年以后有哪些�
 6. Qwen3-Reranker-4B 将英文问题与每条候选的论文标题、章节路径、正文一起评分。默认每批 4 条，按 yes 和 no 两个 token 归一化后的 yes 分数降序返回 Top 4。同分沿用融合顺序，允许同一论文占多个位置。分数用于相对排序，不代表事实正确率。
 
 `--rerank-k` 控制最终条数，`--top-k` 控制精排前的候选数。使用 `--no-rerank` 可跳过精排并查看全部融合候选。精排输出中的 `scores.rrf_rank` 从 1 开始，表示回查校验后的候选排名，`scores.rerank_score` 为精排分数。
+
+## 固定题集检索评估
+
+在项目根目录、fiona 环境和本机数据库运行时执行。只使用本地向量和精排模型，无需 DeepSeek 密钥。
+
+```bash
+mkdir -p logs
+CUDA_VISIBLE_DEVICES=4 python scripts/evaluate_retrieval.py --device cuda:0 > logs/retrieval-baseline.json
+```
+
+默认读取 [三道方法题](configs/retrieval_cases.json)，可用 `--cases` 指定同格式 JSON。每题固定英文查询、关键词和过滤条件。标注中的指纹需与当前索引一致，页码和预期答案供人工核查。报告记录 MySQL 已索引论文的版本摘要、模型信息以及各阶段的 Chunk 编号。失效召回点保留名次，编号显示为 null。
+
+`summary` 按题取平均。Recall 为命中的不同目标数除以标注目标数，Hit 表示至少命中一个目标。论文按 doc_id 去重，证据按论文和 Chunk 编号共同判断。逐题查看 `cases[].scores` 中的 first_rank，未命中为 null。比较 rrf@4 和 rerank@4 可以看到同一批候选在精排前后的变化。该评估不覆盖自动翻译、答案生成或引用正确性。

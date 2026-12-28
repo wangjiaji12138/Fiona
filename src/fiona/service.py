@@ -11,6 +11,7 @@ from pymysql import MySQLError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from fiona.library import Library
+from fiona.query import QueryPlanError
 from fiona.viewer import STYLE, render
 from fiona.workflow import ask
 
@@ -95,8 +96,12 @@ def create_app(device=None):
             raise HTTPException(
                 502, "DeepSeek 请求失败，请检查密钥、额度和网络"
             ) from None
+        except QueryPlanError:
+            raise HTTPException(
+                422, "本地模型连续两次未生成有效查询计划，本次检索已停止"
+            ) from None
         except (ValueError, TypeError):
-            raise HTTPException(422, "输入、查询计划或来源数据无效") from None
+            raise HTTPException(422, "输入或来源数据无效") from None
         except (RuntimeError, OSError):
             raise HTTPException(
                 503, "模型、检索服务或原文读取失败，请检查本机配置"

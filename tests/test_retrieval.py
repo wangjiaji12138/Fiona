@@ -1,8 +1,9 @@
 import json
 import unittest
+from importlib.util import find_spec
 from unittest.mock import Mock, patch
 
-from fiona.query import Translator, parse_plan
+from fiona.query import PLAN_SCHEMA, QueryPlanError, Translator, parse_plan
 from fiona.retrieval import fuse, hydrate, recall
 
 
@@ -25,9 +26,29 @@ class RetrievalTest(unittest.TestCase):
     def test_bad_output_never_falls_back(self):
         translate = Translator.__new__(Translator)
         translate.generate = Mock(return_value="invalid")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(QueryPlanError):
             translate("中文问题")
         self.assertEqual(translate.generate.call_count, 2)
+
+    @unittest.skipUnless(find_spec("xgrammar"), "需要 embedding 依赖")
+    def test_query_grammar(self):
+        import xgrammar as xgr
+
+        compiler = xgr.GrammarCompiler(xgr.TokenizerInfo([]))
+        grammar = compiler.compile_json_schema(
+            PLAN_SCHEMA, any_whitespace=False, separators=(",", ":")
+        )
+
+        def accepts(raw):
+            matcher = xgr.GrammarMatcher(grammar, terminate_without_stop_token=True)
+            return matcher.accept_string(raw) and matcher.is_terminated()
+
+        raw = '{"query_en":"What is AGCRN","keywords":["AGCRN"],"filters":{}}'
+        self.assertTrue(accepts(raw))
+        self.assertFalse(accepts(raw.replace('"filters":', '"filters:')))
+        self.assertFalse(accepts(raw.replace('["AGCRN"]', '[]')))
+        self.assertFalse(accepts(raw.replace('{}', '{"sql":"x"}')))
+        self.assertTrue(accepts(json.dumps(plan(), separators=(",", ":"))))
 
     def test_invalid_filters(self):
         for filters in [
